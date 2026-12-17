@@ -127,7 +127,9 @@ flowchart LR
    ```
 
    Caddy сам получит сертификат Let's Encrypt. Проверка живости:
-   `curl https://your-vps.example.com/` → `{"service":"rdex-relay","ok":true}`.
+   `curl https://your-vps.example.com/` → `RDeX relay is running`
+   (эту строку отдаёт Caddy; сам релей на `http://127.0.0.1:7333/` отвечает
+   JSON `{"service":"rdex-relay","ok":true}` — можно проверить по SSH).
 
 > **Локальная сеть без VPS.** Если обе машины в одной сети, релей можно запустить
 > прямо на одной из них: `RD_RELAY_HOST=0.0.0.0 ./rdex-relay` и указать в
