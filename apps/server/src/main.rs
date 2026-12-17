@@ -8,7 +8,10 @@
 //  * Присутствие: уведомления peer_on / peer_off всем зарегистрированным.
 //  * Опциональный общий токен доступа (переменная окружения RD_RELAY_TOKEN).
 //
-// TLS терминируется снаружи (Caddy/nginx) — сервер слушает обычный ws:// на localhost.
+// TLS терминируется снаружи (Caddy/nginx) — сервер по умолчанию слушает
+// только localhost (RD_RELAY_HOST), наружу трафик выпускает reverse-proxy.
+// Для прямого доступа из локальной сети задайте RD_RELAY_HOST=0.0.0.0.
+//
 // Запуск: RD_RELAY_TOKEN=секрет RD_RELAY_PORT=7333 ./rdex-relay
 
 use std::env;
@@ -27,6 +30,8 @@ use tokio::sync::mpsc;
 const ID_LEN: usize = 11;
 /// Максимальный размер одного кадра (видео-кадр P 1080p обычно < 300 КБ).
 const MAX_MSG_SIZE: usize = 16 * 1024 * 1024;
+/// Сколько секунд клиент может быть подключён, не зарегистрировавшись.
+const HELLO_TIMEOUT_SECS: u64 = 30;
 
 #[derive(Clone)]
 struct AppState {
@@ -49,6 +54,14 @@ async fn main() {
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(7333);
+    // По умолчанию слушаем только localhost: TLS снаружи терминирует Caddy,
+    // и открытый порт наружу не нужен (безопаснее по умолчанию).
+    let host = env::var("RD_RELAY_HOST")
+        .ok()
+        .filter(|h| !h.trim().is_empty())
+        .unwrap_or_else(|| "127.0.0.1".into())
+        .trim()
+        .to_string();
     let token = env::var("RD_RELAY_TOKEN").ok().filter(|t| !t.is_empty());
 
     let state = AppState {
@@ -61,7 +74,13 @@ async fn main() {
         .route("/ws", get(ws_upgrade))
         .with_state(state);
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+    let addr: SocketAddr = match format!("{host}:{port}").parse() {
+        Ok(a) => a,
+        Err(_) => {
+            tracing::error!("неверный RD_RELAY_HOST «{host}», слушаем 127.0.0.1:{port}");
+            SocketAddr::from(([127, 0, 0, 1], port))
+        }
+    };
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("не удалось занять порт");
@@ -84,6 +103,32 @@ async fn ws_upgrade(
         .on_upgrade(move |socket| client_loop(socket, state))
 }
 
+/// Константное сравнение токена (без раннего выхода по первому различию).
+fn tokens_equal(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.bytes().zip(b.bytes()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// Удалить из карты клиентов запись, принадлежащую именно этому соединению.
+///
+/// При переподключении тот же ID вытесняет старое соединение; когда старое
+/// закрывается, оно не должно тронуть запись нового — поэтому сверяем канал.
+fn remove_if_mine(state: &AppState, id: &str, tx: &mpsc::UnboundedSender<Message>) -> bool {
+    match state.clients.get(id) {
+        Some(entry) if entry == tx => {
+            state.clients.remove(id);
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Один подключённый клиент.
 async fn client_loop(socket: WebSocket, state: AppState) {
     let (mut tx, mut rx) = socket.split();
@@ -98,9 +143,27 @@ async fn client_loop(socket: WebSocket, state: AppState) {
         }
     });
 
-    let mut my_id: Option<String> = None;
+    // ID + собственный канал этого соединения (для безопасной очистки).
+    let mut my_id: Option<(String, mpsc::UnboundedSender<Message>)> = None;
 
-    while let Some(Ok(msg)) = rx.next().await {
+    loop {
+        // Пока клиент не зарегистрирован — ограничиваем время ожидания hello.
+        let next = if my_id.is_none() {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(HELLO_TIMEOUT_SECS),
+                rx.next(),
+            )
+            .await
+            {
+                Ok(item) => item,
+                Err(_) => break, // подключился, но не поздоровался за 30 с
+            }
+        } else {
+            rx.next().await
+        };
+
+        let Some(Ok(msg)) = next else { break };
+
         match msg {
             Message::Text(text) => {
                 let v: serde_json::Value = match serde_json::from_str(&text) {
@@ -129,7 +192,7 @@ async fn client_loop(socket: WebSocket, state: AppState) {
                             continue;
                         }
                         if let Some(expected) = &state.token {
-                            if tok != expected {
+                            if !tokens_equal(tok, expected) {
                                 let _ = out_tx.send(Message::Text(
                                     serde_json::json!({
                                         "t": "reg_err",
@@ -146,7 +209,7 @@ async fn client_loop(socket: WebSocket, state: AppState) {
                             let _ = prev.send(Message::Close(None));
                         }
                         state.clients.insert(id.to_string(), out_tx.clone());
-                        my_id = Some(id.to_string());
+                        my_id = Some((id.to_string(), out_tx.clone()));
 
                         let online: Vec<String> = state
                             .clients
@@ -178,7 +241,7 @@ async fn client_loop(socket: WebSocket, state: AppState) {
                         tracing::info!("зарегистрирован {id}");
                     }
                     "route" => {
-                        let Some(from) = &my_id else { continue };
+                        let Some((from, _)) = &my_id else { continue };
                         let to = v.get("to").and_then(|x| x.as_str()).unwrap_or("");
                         if to.len() != ID_LEN {
                             continue;
@@ -193,15 +256,24 @@ async fn client_loop(socket: WebSocket, state: AppState) {
                         route_to(&state, to, Message::Text(forwarded.into()), &out_tx, from);
                     }
                     "leave" => {
-                        if let Some(id) = my_id.take() {
-                            state.clients.remove(&id);
+                        if let Some((id, tx)) = my_id.take() {
+                            if remove_if_mine(&state, &id, &tx) {
+                                tracing::info!("отключился {id}");
+                                for e in state.clients.iter() {
+                                    let _ = e.send(Message::Text(
+                                        serde_json::json!({ "t": "peer_off", "id": id })
+                                            .to_string()
+                                            .into(),
+                                    ));
+                                }
+                            }
                         }
                     }
                     _ => {}
                 }
             }
             Message::Binary(data) => {
-                let Some(from) = &my_id else { continue };
+                let Some((from, _)) = &my_id else { continue };
                 // Первые 11 байт бинарного кадра — ID получателя.
                 if data.len() <= ID_LEN {
                     continue;
@@ -215,15 +287,16 @@ async fn client_loop(socket: WebSocket, state: AppState) {
         }
     }
 
-    if let Some(id) = my_id {
-        state.clients.remove(&id);
-        tracing::info!("отключился {id}");
-        for e in state.clients.iter() {
-            let _ = e.send(Message::Text(
-                serde_json::json!({ "t": "peer_off", "id": id })
-                    .to_string()
-                    .into(),
-            ));
+    // Очистка: снимаем с карты только СВОЮ запись (не запись вытеснившего
+    // нас нового соединения) и рассылаем peer_off только если сняли.
+    if let Some((id, tx)) = my_id {
+        if remove_if_mine(&state, &id, &tx) {
+            tracing::info!("отключился {id}");
+            for e in state.clients.iter() {
+                let _ = e.send(Message::Text(
+                    serde_json::json!({ "t": "peer_off", "id": id }).to_string().into(),
+                ));
+            }
         }
     }
     writer.abort();
