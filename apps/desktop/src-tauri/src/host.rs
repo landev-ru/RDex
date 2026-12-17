@@ -223,15 +223,30 @@ fn accept_call(state: &AppState, from: &str, salt: String) {
 }
 
 /// Запустить (перезапустить) поток захвата с новыми параметрами.
+/// Эпоха в сессии растёт при каждом запуске: старый цикл замечает чужую
+/// эпоху на первом же кадре и завершается, не дожидаясь завершения кадра.
 pub fn start_capture(state: &AppState, cookie: u64, quality: QualityConfig, monitor: u8) {
+    let epoch = {
+        let guard = state.session.lock();
+        match guard.as_ref() {
+            Some(s) if s.cookie == cookie => s.capture_epoch.fetch_add(1, Ordering::SeqCst) + 1,
+            _ => return,
+        }
+    };
     let st = state.clone();
     std::thread::spawn(move || {
-        capture_loop(st, cookie, quality, monitor);
+        capture_loop(st, cookie, quality, monitor, epoch);
     });
 }
 
 /// Основной цикл захвата -> конвертация -> кодирование -> отправка.
-fn capture_loop(state: AppState, cookie: u64, quality: QualityConfig, monitor: u8) {
+fn capture_loop(
+    state: AppState,
+    cookie: u64,
+    quality: QualityConfig,
+    monitor: u8,
+    epoch: u64,
+) {
     let (stop, keyframe_req) = match state.session.lock().as_ref() {
         Some(s) if s.cookie == cookie => (s.stop.clone(), s.keyframe_req.clone()),
         _ => return,
@@ -245,13 +260,21 @@ fn capture_loop(state: AppState, cookie: u64, quality: QualityConfig, monitor: u
 
     while !stop.load(Ordering::SeqCst) {
         // Актуальные параметры (могли измениться через Quality).
-        let (cur_quality, cur_monitor) = {
+        let (cur_quality, cur_monitor, cur_epoch) = {
             let guard = state.session.lock();
             match guard.as_ref() {
-                Some(s) if s.cookie == cookie => (s.quality.clone(), s.active_monitor),
+                Some(s) if s.cookie == cookie => (
+                    s.quality.clone(),
+                    s.active_monitor,
+                    s.capture_epoch.load(Ordering::SeqCst),
+                ),
                 _ => return,
             }
         };
+        if cur_epoch != epoch {
+            // Запущен новый цикл захвата — этот больше не нужен.
+            return;
+        }
         if cur_quality.fps != quality.fps
             || cur_quality.bitrate_bps != quality.bitrate_bps
             || cur_quality.scale_pct != quality.scale_pct
