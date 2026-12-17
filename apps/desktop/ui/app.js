@@ -389,7 +389,16 @@ function configureDecoder(cfg) {
   }
 }
 
-// Бинарные кадры видео: [kind=1][monitor][flags][len][data]
+// Бинарные кадры видео: [kind=1][monitor][flags][u32 len BE][data] — заголовок 7 байт.
+let lastKeyframeReq = 0;
+function maybeRequestKeyframe() {
+  const now = Date.now();
+  if (now - lastKeyframeReq > 2000) {
+    lastKeyframeReq = now;
+    invoke("request_keyframe").catch(() => {});
+  }
+}
+
 function onVideoFrame(data) {
   if (!state.session || state.session.role !== "viewer") return;
   if (!(data instanceof ArrayBuffer) && !(data instanceof Uint8Array)) return;
@@ -400,7 +409,12 @@ function onVideoFrame(data) {
   const chunk = buf.subarray(7, 7 + len);
   if (!state.decoder) return;
   if (state.decoder.state !== "configured") return;
-  if (state.decoder.decodeQueueSize > 6) return; // защита от отставания
+  if (state.decoder.decodeQueueSize > 6 && !keyframe) {
+    // Отстаём. Дельта-кадр без предыдущего испортит картинку до следующего
+    // ключевого — пропускаем его и просим хост выдать ключевой быстрее.
+    maybeRequestKeyframe();
+    return;
+  }
   try {
     state.decoder.decode(new EncodedVideoChunk({
       type: keyframe ? "key" : "delta",
@@ -517,6 +531,7 @@ $("btn-fullscreen").addEventListener("click", () => {
 $("btn-chat").addEventListener("click", () => {
   $("chat-panel").classList.toggle("hidden");
   $("files-panel").classList.add("hidden");
+  $("btn-chat").classList.remove("attention");
 });
 $("btn-files").addEventListener("click", () => {
   $("files-panel").classList.toggle("hidden");
@@ -551,8 +566,10 @@ listen("chat_msg", (e) => {
   bubble.textContent = p.text;
   log.appendChild(bubble);
   log.scrollTop = log.scrollHeight;
-  if (p.outgoing === false && !$("chat-panel").classList.contains("hidden")) {
-    // ничего, панель открыта
+  // Если панель чата закрыта — подсвечиваем кнопку, чтобы не пропустить
+  // сообщение от удалённой стороны.
+  if (p.outgoing === false && $("chat-panel").classList.contains("hidden")) {
+    $("btn-chat").classList.add("attention");
   }
 });
 
@@ -702,8 +719,24 @@ $("btn-copy-id").addEventListener("click", async () => {
 });
 $("my-id").addEventListener("click", () => $("btn-copy-id").click());
 
+// Двухшаговое подтверждение вместо window.confirm (в Tauri v2 confirm
+// не показывает нативный диалог и молча возвращает false).
+let regenArmed = false;
+let regenTimer = null;
 $("btn-regen-id").addEventListener("click", async () => {
-  if (!confirm("Сгенерировать новый ID? Старый перестанет работать.")) return;
+  const btn = $("btn-regen-id");
+  if (!regenArmed) {
+    regenArmed = true;
+    btn.textContent = "Точно? Кликните ещё раз";
+    regenTimer = setTimeout(() => {
+      regenArmed = false;
+      btn.textContent = "Новый ID";
+    }, 4000);
+    return;
+  }
+  clearTimeout(regenTimer);
+  regenArmed = false;
+  btn.textContent = "Новый ID";
   try {
     const id = await invoke("regenerate_id");
     $("my-id").textContent = id;
