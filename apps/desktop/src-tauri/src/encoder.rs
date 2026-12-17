@@ -82,10 +82,13 @@ pub fn split_annexb(data: &[u8]) -> Vec<&[u8]> {
     }
     for (k, &s) in starts.iter().enumerate() {
         let end = if k + 1 < starts.len() {
-            // Отрезать старт-код следующего NAL (длина 3 или 4).
+            // Отрезать старт-код следующего NAL (длина 3 или 4): максимум
+            // три нулевых байта, чтобы не задеть законные нули внутри NAL.
             let mut e = starts[k + 1];
-            while e > s && data[e - 1] == 0 {
+            let mut trimmed = 0;
+            while e > s && trimmed < 3 && data[e - 1] == 0 {
                 e -= 1;
+                trimmed += 1;
             }
             e
         } else {
