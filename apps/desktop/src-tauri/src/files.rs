@@ -59,11 +59,21 @@ pub fn list_dir(path: &str) -> Result<Vec<FsEntryOut>, String> {
     Ok(entries)
 }
 
-/// Безопасное имя файла (без компонентов пути).
+/// Безопасное имя файла (без компонентов пути, без зарезервированных имён Windows).
 pub fn sanitize_name(name: &str) -> String {
+    const RESERVED: [&str; 22] = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5",
+        "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
+        "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
     let bad = |c: char| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|');
     let cleaned: String = name.chars().filter(|c| !bad(*c)).collect();
-    let trimmed = cleaned.trim().to_string();
+    let mut trimmed = cleaned.trim().to_string();
+    // "CON", "report.txt" с базой "CON" и т.п. нельзя создавать на Windows.
+    let stem = trimmed.split('.').next().unwrap_or("").to_uppercase();
+    if RESERVED.contains(&stem.as_str()) {
+        trimmed = format!("_{trimmed}");
+    }
     if trimmed.is_empty() || trimmed == ".." {
         "file.bin".into()
     } else {
@@ -101,6 +111,7 @@ pub struct FileReceiver {
     pub size: u64,
     pub received: u64,
     path: PathBuf,
+    part: PathBuf,
     file: Option<fs::File>,
 }
 
@@ -109,7 +120,15 @@ impl FileReceiver {
         let dir = default_receive_dir();
         fs::create_dir_all(&dir).map_err(|e| format!("не удалось создать каталог: {e}"))?;
         let path = unique_path(&dir, &sanitize_name(name));
-        let part = path.with_extension("part");
+        // Суффикс .part ДОБАВЛЯЕМ к имени (а не заменяем последний компонент):
+        // иначе "a.tar.gz" и "a.tar.bz" обе превратились бы в один "a.tar.part".
+        let part_name = format!(
+            "{}.part",
+            path.file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "file.bin".into())
+        );
+        let part = dir.join(part_name);
         let file = fs::File::create(&part).map_err(|e| format!("не удалось создать файл: {e}"))?;
         Ok(FileReceiver {
             transfer_id,
@@ -120,6 +139,7 @@ impl FileReceiver {
             size,
             received: 0,
             path,
+            part,
             file: Some(file),
         })
     }
@@ -145,8 +165,7 @@ impl FileReceiver {
             f.flush().map_err(|e| format!("flush: {e}"))?;
             f.sync_all().ok();
         }
-        let part = self.path.with_extension("part");
-        fs::rename(&part, &self.path).map_err(|e| format!("переименование: {e}"))?;
+        fs::rename(&self.part, &self.path).map_err(|e| format!("переименование: {e}"))?;
         Ok(self.path.clone())
     }
 
@@ -154,8 +173,7 @@ impl FileReceiver {
         if let Some(f) = self.file.take() {
             drop(f);
         }
-        let part = self.path.with_extension("part");
-        let _ = fs::remove_file(&part);
+        let _ = fs::remove_file(&self.part);
     }
 }
 
