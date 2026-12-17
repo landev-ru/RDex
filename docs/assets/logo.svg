@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="RDeX Personal logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#182136"/>
+      <stop offset="1" stop-color="#0B0F18"/>
+    </linearGradient>
+    <linearGradient id="acc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4CC9FF"/>
+      <stop offset="1" stop-color="#7C8CFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="29" fill="url(#bg)"/>
+  <rect x="31.5" y="36.5" width="65" height="55" rx="7" fill="#0A0E16" stroke="#E6EDF7" stroke-width="2"/>
+  <polygon fill="url(#acc)" points="53.75,48.75 53.75,65.85 57.95,62.25 60.95,69.75 63.65,68.55 60.65,61.35 65.75,60.75"/>
+  <circle cx="60.9" cy="99.75" r="1.75" fill="#4CC9FF"/>
+  <circle cx="67.1" cy="99.75" r="1.75" fill="#4CC9FF" opacity="0.6"/>
+  <circle cx="73.4" cy="99.75" r="1.75" fill="#4CC9FF" opacity="0.3"/>
+</svg>
