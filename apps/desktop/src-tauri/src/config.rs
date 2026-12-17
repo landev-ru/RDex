@@ -99,6 +99,15 @@ impl Config {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let data = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        fs::write(&path, data).map_err(|e| e.to_string())
+        fs::write(&path, data).map_err(|e| e.to_string())?;
+        // Файл содержит пароль доступа — ограничиваем права чтением
+        // только для владельца (Unix; на Windows ACL по умолчанию уже
+        // ограничивает файл профилем пользователя).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
     }
 }
