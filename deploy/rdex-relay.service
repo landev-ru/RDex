@@ -1,0 +1,32 @@
+# systemd-сервис релея RDeX Personal.
+#
+# Установка:
+#   sudo cp rdex-relay /usr/local/bin/
+#   sudo cp rdex-relay.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now rdex-relay
+#
+# Токен: задайте свой секрет в переменной Environment (или в EnvironmentFile).
+
+[Unit]
+Description=RDeX Personal relay (сигнальный сервер)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+ExecStart=/usr/local/bin/rdex-relay
+Environment=RD_RELAY_PORT=7333
+# ВАЖНО: замените на длинный случайный секрет и укажите его же в настройках приложений.
+Environment=RD_RELAY_TOKEN=CHANGE_ME_RANDOM_SECRET
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

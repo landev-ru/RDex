@@ -1,0 +1,16 @@
+{
+  "name": "rdex-personal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RDeX Personal — личный удалённый доступ (клиент macOS/Windows)",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:mac": "tauri build --bundles dmg,app",
+    "build:win": "tauri build --bundles nsis,msi",
+    "icon": "python3 ../scripts/generate_icons.py || python ../scripts/generate_icons.py"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
