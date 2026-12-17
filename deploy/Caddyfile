@@ -1,5 +1,6 @@
 # Caddy: терминирует TLS и проксирует WebSocket на локальный релей.
-# Релей слушает ws://127.0.0.1:7333 (systemd-сервис rdex-relay).
+# Релей слушает ws://127.0.0.1:7333 (RD_RELAY_HOST=127.0.0.1 в systemd-юните
+# rdex-relay), поэтому порт 7333 можно полностью закрыть фаерволом снаружи.
 #
 # Установка: caddy adapt/validate, затем
 #   sudo systemctl reload caddy
@@ -7,12 +8,12 @@
 # Caddy сам получит сертификат Let's Encrypt.
 
 your-vps.example.com {
-	# Главная страница — только проверка живости.
-	respond / "RDeX relay is running" 200
+        # Главная страница — только проверка живости.
+        respond / "RDeX relay is running" 200
 
-	# WebSocket-релей.
-	reverse_proxy /ws 127.0.0.1:7333 {
-		# Немедленная запись кадров видео без буферизации.
-		flush_interval -1
-	}
+        # WebSocket-релей.
+        reverse_proxy /ws 127.0.0.1:7333 {
+                # Немедленная запись кадров видео без буферизации.
+                flush_interval -1
+        }
 }
