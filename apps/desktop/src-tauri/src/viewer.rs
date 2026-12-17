@@ -184,7 +184,7 @@ pub fn handle_viewer_msg(state: &AppState, ctx: &SessionCtx, msg: PeerMsg) {
         PeerMsg::FileAborted { transfer_id, reason } => {
             net::handle_file_aborted(state, ctx, transfer_id, reason);
         }
-        PeerMsg::FsListResult { path, entries } => {
+        PeerMsg::FsListResult { path, entries, error } => {
             state.emit(
                 net::EV_FS,
                 json!({
@@ -192,7 +192,7 @@ pub fn handle_viewer_msg(state: &AppState, ctx: &SessionCtx, msg: PeerMsg) {
                     "entries": entries.iter().map(|e| json!({
                         "name": e.name, "is_dir": e.is_dir, "size": e.size
                     })).collect::<Vec<_>>(),
-                    "error": null
+                    "error": error,
                 }),
             );
         }
