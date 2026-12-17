@@ -83,7 +83,7 @@ pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
         .unwrap_or_else(|| "file".into());
     let ext = Path::new(name)
         .extension()
-        .map(|s| format!("{}", s.to_string_lossy()))
+        .map(|s| format!(".{}", s.to_string_lossy()))
         .unwrap_or_default();
     for i in 1..1000u32 {
         let candidate = dir.join(format!("{stem} ({i}){ext}"));
