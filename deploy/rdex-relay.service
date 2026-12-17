@@ -7,6 +7,9 @@
 #   sudo systemctl enable --now rdex-relay
 #
 # Токен: задайте свой секрет в переменной Environment (или в EnvironmentFile).
+# RD_RELAY_HOST=127.0.0.1: релей слушает только localhost — наружу трафик
+# выпускает Caddy (TLS). Для прямого доступа из локальной сети замените
+# на 0.0.0.0 и откройте порт в фаерволе.
 
 [Unit]
 Description=RDeX Personal relay (сигнальный сервер)
@@ -19,6 +22,7 @@ User=www-data
 Group=www-data
 ExecStart=/usr/local/bin/rdex-relay
 Environment=RD_RELAY_PORT=7333
+Environment=RD_RELAY_HOST=127.0.0.1
 # ВАЖНО: замените на длинный случайный секрет и укажите его же в настройках приложений.
 Environment=RD_RELAY_TOKEN=CHANGE_ME_RANDOM_SECRET
 Restart=always
