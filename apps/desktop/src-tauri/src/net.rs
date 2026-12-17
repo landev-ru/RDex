@@ -102,6 +102,11 @@ pub struct Session {
     pub active_monitor: u8,
     /// Запрос ключевого кадра (хост).
     pub keyframe_req: Arc<AtomicBool>,
+    /// Эпоха цикла захвата: при смене качества/монитора счётчик растёт,
+    /// старый цикл видит чужую эпоху и останавливается сразу, а не через кадр.
+    /// Это исключает наложение двух захватчиков (на Windows второй DXGI-дубликатор
+    /// для того же монитора открыть нельзя, пока жив первый).
+    pub capture_epoch: Arc<AtomicU64>,
     /// Время отправки пингов для измерения RTT (зритель).
     pub ping_times: Arc<Mutex<HashMap<u64, Instant>>>,
 }
@@ -249,6 +254,7 @@ pub fn spawn_relay_task(state: AppState) {
 }
 
 async fn relay_loop(state: AppState, generation: u64) {
+    let mut last_error: Option<String> = None;
     loop {
         if state.relay_generation.load(Ordering::SeqCst) != generation
             || state.shutting_down.load(Ordering::SeqCst)
@@ -280,7 +286,8 @@ async fn relay_loop(state: AppState, generation: u64) {
         match connect_once(&state, &url, &token, &id).await {
             Ok(()) => {}
             Err(e) => {
-                state.emit(EV_RELAY, json!({ "status": "offline", "message": e }));
+                state.emit(EV_RELAY, json!({ "status": "offline", "message": e.clone() }));
+                last_error = Some(e);
             }
         }
 
@@ -292,7 +299,14 @@ async fn relay_loop(state: AppState, generation: u64) {
 
         // Транспорт умер — активная сессия невозможна.
         state.end_session("соединение с сервером потеряно", false);
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        // Ошибки конфигурации (например, неверный токен) — не штурмуем сервер,
+        // ждём дольше, чем обычный обрыв связи.
+        let backoff = match last_error.as_deref() {
+            Some(e) if e.contains("Неверный токен") || e.contains("Некорректный ID") => 30,
+            _ => 5,
+        };
+        last_error = None;
+        tokio::time::sleep(std::time::Duration::from_secs(backoff)).await;
     }
 }
 
@@ -300,9 +314,13 @@ async fn connect_once(state: &AppState, url: &str, token: &str, id: &str) -> Res
     let request = normalize_url(url)?
         .into_client_request()
         .map_err(|e| format!("неверный адрес сервера: {e}"))?;
-    let (ws, _resp) = tokio_tungstenite::connect_async(request)
-        .await
-        .map_err(|e| format!("подключение не удалось: {e}"))?;
+    let (ws, _resp) = tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        tokio_tungstenite::connect_async(request),
+    )
+    .await
+    .map_err(|_| format!("таймаут подключения к {url} (15 с): сервер не отвечает"))?
+    .map_err(|e| format!("подключение не удалось: {e}"))?;
     let (mut sink, mut stream) = ws.split();
 
     let hello = json!({ "t": "hello", "id": id, "token": token });
@@ -478,11 +496,17 @@ fn dispatch_peer_json(state: &AppState, from: &str, p: serde_json::Value) {
         }
         PeerMsg::CryptoSalt { salt } => {
             // Зритель: получили соль, выводим ключ и отправляем доказательство.
+            // Сначала проверяем, что соль пришла именно от того, кому мы звоним;
+            // чужую соль игнорируем, не теряя ожидание ответа (pending_connect).
+            {
+                let guard = state.pending_connect.lock();
+                match guard.as_ref() {
+                    Some(p) if p.target == from => {}
+                    _ => return,
+                }
+            }
             let pending = state.pending_connect.lock().take();
             if let Some(p) = pending {
-                if p.target != from {
-                    return;
-                }
                 let key = derive_key(&p.password, &salt);
                 let pr = proof(&key);
                 let crypto = Arc::new(SessionCrypto::new(key));
@@ -521,12 +545,14 @@ fn dispatch_peer_json(state: &AppState, from: &str, p: serde_json::Value) {
     }
 }
 
-/// Зашифрованный бинарный кадр от пира: [11 байт отправителя][nonce+ct].
+/// Зашифрованный бинарный кадр от пира: [nonce+tag+шифротекст].
+/// Идентичность отправителя подтверждается самим AEAD: расшифровать кадр
+/// может только владелец ключа сессии. Минимальная длина — nonce (12) + тег (16).
 fn dispatch_peer_binary(state: &AppState, data: &[u8]) {
-    if data.len() <= 11 {
+    if data.len() < 28 {
         return;
     }
-    let payload = &data[11..];
+    let payload = data;
     let Some(ctx) = state.session_ctx() else {
         return;
     };
@@ -633,6 +659,7 @@ pub fn make_session(
         monitors: Vec::new(),
         active_monitor: 0,
         keyframe_req: Arc::new(AtomicBool::new(false)),
+        capture_epoch: Arc::new(AtomicU64::new(0)),
         ping_times: Arc::new(Mutex::new(HashMap::new())),
     }
 }
@@ -900,12 +927,29 @@ pub fn handle_file_aborted(state: &AppState, ctx: &SessionCtx, transfer_id: u32,
 // ---------------- Обзор ФС удалённой машины ----------------
 
 /// Ответить на FsList (эта машина — хост файлов).
+/// Листинг выполняется в отдельном потоке (spawn_blocking): чтение больших
+/// каталогов (или сетевых дисков) не должно останавливать чтение WebSocket
+/// и задерживать видеопоток. Ошибка листинга уходит зрителю в FsListResult.
 pub fn serve_fs_list(state: &AppState, ctx: &SessionCtx, path: String) {
-    let entries = crate::files::list_dir(&path);
-    let guard = state.session.lock();
-    if let Some(s) = &*guard {
-        if s.cookie == ctx.cookie {
-            match entries {
+    // Пустой путь и "/" на Windows заменяем домашним каталогом: read_dir("/")
+    // на Windows ошибается, и зрителю не с чего начать обзор.
+    let path = if path.trim().is_empty()
+        || (path == "/" && cfg!(target_os = "windows"))
+    {
+        crate::files::default_send_dir().to_string_lossy().to_string()
+    } else {
+        path
+    };
+    let cookie = ctx.cookie;
+    let st = state.clone();
+    tokio::task::spawn_blocking(move || {
+        let result = crate::files::list_dir(&path);
+        let guard = st.session.lock();
+        if let Some(s) = &*guard {
+            if s.cookie != cookie {
+                return;
+            }
+            match result {
                 Ok(list) => {
                     let entries: Vec<crate::protocol::FsEntry> = list
                         .into_iter()
@@ -915,14 +959,18 @@ pub fn serve_fs_list(state: &AppState, ctx: &SessionCtx, path: String) {
                             size: e.size,
                         })
                         .collect();
-                    s.send_json(state, &PeerMsg::FsListResult { path, entries });
+                    s.send_json(&st, &PeerMsg::FsListResult { path: path.clone(), entries, error: None });
                 }
                 Err(reason) => {
-                    state.emit_error(format!("«{path}»: {reason}"));
+                    s.send_json(&st, &PeerMsg::FsListResult {
+                        path: path.clone(),
+                        entries: Vec::new(),
+                        error: Some(reason),
+                    });
                 }
             }
         }
-    }
+    });
 }
 
 #[cfg(test)]
