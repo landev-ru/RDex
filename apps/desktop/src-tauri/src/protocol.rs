@@ -92,6 +92,9 @@ pub enum PeerMsg {
     FsListResult {
         path: String,
         entries: Vec<FsEntry>,
+        /// Ошибка листинга (None — каталог прочитан успешно).
+        #[serde(default)]
+        error: Option<String>,
     },
     /// Зритель -> Хост: скачать файл (хост отправляет его как FileOffer).
     FsDownload { path: String },
