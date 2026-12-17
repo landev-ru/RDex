@@ -119,14 +119,14 @@ fn tokens_equal(a: &str, b: &str) -> bool {
 ///
 /// При переподключении тот же ID вытесняет старое соединение; когда старое
 /// закрывается, оно не должно тронуть запись нового — поэтому сверяем канал.
+/// Атомарный remove_if вместо пары get()+remove(): держать Ref из get() во
+/// время remove() того же ключа нельзя — оба метода блокируют один шард
+/// DashMap, и это гарантированный дедлок (вешает поток воркера навсегда).
 fn remove_if_mine(state: &AppState, id: &str, tx: &mpsc::UnboundedSender<Message>) -> bool {
-    match state.clients.get(id) {
-        Some(entry) if entry == tx => {
-            state.clients.remove(id);
-            true
-        }
-        _ => false,
-    }
+    state
+        .clients
+        .remove_if(id, |_, v| v == tx)
+        .is_some()
 }
 
 /// Один подключённый клиент.
@@ -310,18 +310,42 @@ fn route_to(
     reply: &mpsc::UnboundedSender<Message>,
     from: &str,
 ) {
-    match state.clients.get(to) {
+    /// Итог доставки.
+    enum Delivery {
+        Delivered,
+        /// Отправка не удалась: канал получателя мёртв (сохранён для remove_if).
+        Dead(mpsc::UnboundedSender<Message>),
+        Offline,
+    }
+
+    // ВАЖНО: нельзя держать Ref из get() до вызова remove() — оба метода
+    // блокируют один шард DashMap, это гарантированный дедлок. Поэтому
+    // сначала доставляем кадр (guard живёт только внутри этого оператора),
+    // и лишь потом атомарно вычищаем запись, если канал получателя умер.
+    let outcome = match state.clients.get(to) {
         Some(entry) => {
-            if entry.send(msg).is_err() {
-                state.clients.remove(to);
-                let _ = reply.send(Message::Text(
-                    serde_json::json!({ "t": "err", "code": "target_lost", "to": to })
-                        .to_string()
-                        .into(),
-                ));
+            if entry.send(msg).is_ok() {
+                Delivery::Delivered
+            } else {
+                Delivery::Dead(entry.value().clone())
             }
         }
-        None => {
+        None => Delivery::Offline,
+    };
+
+    match outcome {
+        Delivery::Delivered => {}
+        Delivery::Dead(dead_tx) => {
+            // Удаляем, только если запись всё ещё принадлежит мёртвому каналу:
+            // за это время мог подключиться новый клиент с тем же ID.
+            state.clients.remove_if(to, |_, v| v == &dead_tx);
+            let _ = reply.send(Message::Text(
+                serde_json::json!({ "t": "err", "code": "target_lost", "to": to })
+                    .to_string()
+                    .into(),
+            ));
+        }
+        Delivery::Offline => {
             let _ = reply.send(Message::Text(
                 serde_json::json!({
                     "t": "err",
