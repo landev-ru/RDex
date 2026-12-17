@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-label="RDeX Personal">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#131E36"/>
+      <stop offset="1" stop-color="#0B1220"/>
+    </linearGradient>
+    <linearGradient id="acc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4CC9FF"/>
+      <stop offset="1" stop-color="#7C8CFF"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#182136"/>
+      <stop offset="1" stop-color="#0B0F18"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="259" rx="28" fill="url(#bg)" stroke="#22314F"/>
+
+  <g transform="translate(56,64)">
+    <rect width="132" height="132" rx="30" fill="url(#mark)" stroke="#26365A"/>
+    <rect x="32.5" y="37.5" width="67" height="56" rx="7" fill="#0A0E16" stroke="#E6EDF7" stroke-width="2"/>
+    <polygon fill="url(#acc)" points="55.4,50.3 55.4,67.4 59.6,63.8 62.6,71.3 65.3,70.1 62.3,62.9 67.3,62.3"/>
+    <circle cx="62.8" cy="102.9" r="1.8" fill="#4CC9FF"/>
+    <circle cx="69.3" cy="102.9" r="1.8" fill="#4CC9FF" opacity="0.6"/>
+    <circle cx="75.8" cy="102.9" r="1.8" fill="#4CC9FF" opacity="0.3"/>
+  </g>
+
+  <text x="224" y="106" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="58" font-weight="800" fill="#E6EDF7" letter-spacing="1">RDe<tspan fill="url(#acc)">X</tspan><tspan fill="#8FA3C4" font-weight="600" font-size="50"> Personal</tspan></text>
+  <rect x="226" y="124" width="196" height="4" rx="2" fill="url(#acc)" opacity="0.85"/>
+  <text x="226" y="158" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="21" fill="#8FA3C4">Личный удалённый доступ к своим компьютерам через собственный VPS</text>
+
+  <rect x="226" y="184" width="132" height="34" rx="17" fill="none" stroke="#2A3C63"/>
+  <text x="243" y="206" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="15" fill="#4CC9FF">Tauri 2 · Rust</text>
+  <rect x="372" y="184" width="196" height="34" rx="17" fill="none" stroke="#2A3C63"/>
+  <text x="389" y="206" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="15" fill="#8FA3C4">H.264 · AES-256-GCM</text>
+  <rect x="582" y="184" width="168" height="34" rx="17" fill="none" stroke="#2A3C63"/>
+  <text x="599" y="206" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="15" fill="#8FA3C4">macOS · Windows</text>
+</svg>
