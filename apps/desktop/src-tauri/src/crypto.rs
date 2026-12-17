@@ -12,6 +12,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine as _;
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
+use rand::Rng;
 use rand::RngCore;
 use sha2::Sha256;
 
@@ -103,8 +104,9 @@ pub fn new_salt() -> String {
 }
 
 pub fn generate_pin() -> String {
-    // 6-значный PIN.
-    format!("{:06}", rand::random::<u32>() % 1_000_000)
+    // 6-значный PIN: gen_range без смещения распределения (в отличие от %).
+    let n: u32 = rand::thread_rng().gen_range(0..1_000_000);
+    format!("{:06}", n)
 }
 
 fn hex(bytes: &[u8]) -> String {
