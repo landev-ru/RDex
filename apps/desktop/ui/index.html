@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RDeX Personal</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- ============ ГЛАВНЫЙ ЭКРАН ============ -->
+  <div id="view-main" class="view">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        RDeX <span class="muted">Personal</span>
+      </div>
+      <div class="topbar-right">
+        <span id="relay-dot" class="dot offline"></span>
+        <span id="relay-text" class="muted" title="Состояние подключения к серверу">Не подключено</span>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <!-- Мой ID и доступ -->
+      <section class="card">
+        <h2>Этот компьютер</h2>
+        <div class="myid-row">
+          <div class="myid" id="my-id" title="Нажмите, чтобы скопировать">RD--------</div>
+          <button class="btn ghost" id="btn-copy-id" title="Скопировать ID">Копировать</button>
+          <button class="btn ghost" id="btn-regen-id" title="Сгенерировать новый ID">Новый ID</button>
+        </div>
+        <div class="field">
+          <label>Режим доступа</label>
+          <div class="radio-row">
+            <label class="radio">
+              <input type="radio" name="access-mode" value="password" checked />
+              <span>Постоянный пароль</span>
+            </label>
+            <label class="radio">
+              <input type="radio" name="access-mode" value="confirm" />
+              <span>Подтверждение + PIN</span>
+            </label>
+          </div>
+        </div>
+        <div class="field" id="field-password">
+          <label>Пароль доступа</label>
+          <input type="password" id="cfg-password" placeholder="Пароль для подключений к этому ПК" />
+        </div>
+        <div class="field checkbox-row" id="field-autoaccept">
+          <label class="checkbox">
+            <input type="checkbox" id="cfg-autoaccept" checked />
+            <span>Принимать подключения с верным паролем автоматически</span>
+          </label>
+        </div>
+        <div class="hint" id="access-hint">
+          В режиме «Подтверждение + PIN» каждый вызов требует вашего клика «Разрешить»,
+          а зрителю нужно ввести одноразовый PIN, который вы увидите на экране.
+        </div>
+      </section>
+
+      <!-- Подключение -->
+      <section class="card">
+        <h2>Подключиться к компьютеру</h2>
+        <div class="field">
+          <label>ID удалённого компьютера</label>
+          <input type="text" id="connect-id" placeholder="RD-XXXXXXXX" maxlength="11" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label>Пароль (постоянный или одноразовый PIN)</label>
+          <input type="password" id="connect-password" placeholder="Пароль / PIN удалённой стороны" />
+        </div>
+        <button class="btn primary wide" id="btn-connect">Подключиться</button>
+        <div id="known-devices" class="known-devices"></div>
+      </section>
+
+      <!-- Сервер и файлы -->
+      <section class="card">
+        <h2>Сервер и настройки</h2>
+        <div class="field">
+          <label>Адрес релея (VPS)</label>
+          <input type="text" id="cfg-server" placeholder="wss://vps.example.com или wss://1.2.3.4:8443" />
+        </div>
+        <div class="field">
+          <label>Токен сервера (если задан)</label>
+          <input type="password" id="cfg-token" placeholder="RD_RELAY_TOKEN" />
+        </div>
+        <div class="field checkbox-row">
+          <label class="checkbox">
+            <input type="checkbox" id="cfg-autostart" />
+            <span>Запускать при входе в систему (скрыто в трей)</span>
+          </label>
+        </div>
+        <div class="field checkbox-row">
+          <label class="checkbox">
+            <input type="checkbox" id="cfg-clip" checked />
+            <span>Синхронизировать буфер обмена в сессии</span>
+          </label>
+        </div>
+        <div class="field checkbox-row">
+          <label class="checkbox">
+            <input type="checkbox" id="cfg-autofiles" checked />
+            <span>Автоматически сохранять принимаемые файлы</span>
+          </label>
+        </div>
+        <button class="btn primary wide" id="btn-save">Сохранить и подключиться</button>
+        <div class="hint" id="save-hint"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ============ СЕССИЯ ============ -->
+  <div id="view-session" class="view hidden">
+    <header class="session-toolbar">
+      <div class="peer-badge">
+        <span id="session-role" class="role-chip">—</span>
+        <span id="peer-id-label" class="peer-id">RD--------</span>
+        <span id="latency" class="muted"></span>
+      </div>
+
+      <div id="viewer-controls" class="toolbar-group">
+        <select id="monitor-select" title="Монитор"></select>
+        <select id="quality-scale" title="Разрешение">
+          <option value="100">Качество 100%</option>
+          <option value="75">75%</option>
+          <option value="50">50%</option>
+        </select>
+        <select id="quality-fps" title="Частота кадров">
+          <option value="10">10 кадров/с</option>
+          <option value="15">15 кадров/с</option>
+          <option value="30" selected>30 кадров/с</option>
+          <option value="60">60 кадров/с</option>
+        </select>
+        <select id="quality-bitrate" title="Битрейт">
+          <option value="1000000">1 Мбит/с</option>
+          <option value="2000000">2 Мбит/с</option>
+          <option value="4000000" selected>4 Мбит/с</option>
+          <option value="8000000">8 Мбит/с</option>
+          <option value="16000000">16 Мбит/с</option>
+        </select>
+        <button class="btn ghost" id="btn-keyframe" title="Запросить ключевой кадр (при артефактах)">⟳ Кадр</button>
+      </div>
+
+      <div class="toolbar-group right">
+        <button class="btn ghost" id="btn-chat">Чат</button>
+        <button class="btn ghost" id="btn-files">Файлы</button>
+        <button class="btn ghost" id="btn-fullscreen">Во весь экран</button>
+        <button class="btn danger" id="btn-end">Отключиться</button>
+      </div>
+    </header>
+
+    <div class="session-body">
+      <div id="canvas-wrap" class="canvas-wrap">
+        <canvas id="screen" width="1280" height="720"></canvas>
+        <div id="host-placeholder" class="host-placeholder hidden">
+          <div class="ph-icon">🖥️</div>
+          <div>Вы предоставляете управление этому компьютеру.<br/>
+          Видео не передаётся — вы можете общаться и передавать файлы ниже.</div>
+        </div>
+        <div id="stream-msg" class="stream-msg hidden"></div>
+      </div>
+
+      <!-- Чат -->
+      <aside id="chat-panel" class="side-panel hidden">
+        <div class="panel-head">Чат <button class="btn ghost small" data-close="chat-panel">✕</button></div>
+        <div id="chat-log" class="chat-log"></div>
+        <div class="chat-input-row">
+          <input type="text" id="chat-input" placeholder="Сообщение…" />
+          <button class="btn primary" id="btn-chat-send">➤</button>
+        </div>
+      </aside>
+
+      <!-- Файлы -->
+      <aside id="files-panel" class="side-panel hidden">
+        <div class="panel-head">Файлы <button class="btn ghost small" data-close="files-panel">✕</button></div>
+        <div class="files-actions">
+          <button class="btn ghost" id="btn-send-file">📤 Отправить файл…</button>
+          <span class="hint-inline" id="files-hint"></span>
+        </div>
+        <div id="remote-fs" class="remote-fs" style="display:none">
+          <div class="fs-nav">
+            <button class="btn ghost small" id="btn-fs-up">↑</button>
+            <input type="text" id="fs-path" placeholder="/home/user" />
+            <button class="btn ghost small" id="btn-fs-open">Открыть</button>
+          </div>
+          <div id="fs-list" class="fs-list"></div>
+        </div>
+        <div id="transfers" class="transfers"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ============ ДИАЛОГИ ============ -->
+  <div id="modal-incoming" class="modal hidden">
+    <div class="modal-card">
+      <h3>Входящий вызов</h3>
+      <p id="incoming-msg"></p>
+      <div id="incoming-pin" class="pin-box hidden"></div>
+      <div class="modal-actions">
+        <button class="btn danger" id="btn-reject-call">Запретить</button>
+        <button class="btn primary" id="btn-accept-call">Разрешить</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-file" class="modal hidden">
+    <div class="modal-card">
+      <h3>Передача файла</h3>
+      <p id="file-offer-msg"></p>
+      <div class="modal-actions">
+        <button class="btn danger" id="btn-file-reject">Отклонить</button>
+        <button class="btn primary" id="btn-file-accept">Принять</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
